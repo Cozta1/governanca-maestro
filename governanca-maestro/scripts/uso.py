@@ -2,12 +2,15 @@
 """Monitor de limites de uso das três famílias: Codex (exato, dos logs), Claude (exato pela API de uso
 da Anthropic, a mesma do /usage; estimado e calibrado só se a API falhar) e Gemini (exato, pelo
 comando `agy -p /usage` do Antigravity).
+OpenRouter (agentes Hermes, pago por uso) entra como reserva: pedidos grátis do dia, créditos e
+limite de gasto da chave, lidos da API do OpenRouter com a chave do Hermes. Não entra no equilíbrio.
 
 Codex grava `rate_limits` (used_percent, resets_at) nos rollouts em ~/.codex/sessions.
 Claude só grava tokens por mensagem e o registro `quotaLimits` quando um limite estoura (429);
 a estimativa soma o consumo ponderado da janela de 5 h atual e divide pelo consumo que causou
 a última rejeição registrada (calibração). Sem rejeição registrada, mostra só o consumo.
 As três famílias entram nos alertas e na recomendação `preferir: claude|codex|gemini|equilibrado`.
+Com as três acima de 75%, o resumo indica `reserva: openrouter` (presets Hermes).
 
 Uso:
   uso.py status                     # resumo legível
@@ -177,6 +180,84 @@ def uso_antigravity(validade=600):
     return dados
 
 
+# ---------------- OpenRouter (Hermes) ----------------
+
+CACHE_OR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache-openrouter.json")
+
+
+def chave_openrouter():
+    """Chave do OpenRouter: variável OPENROUTER_API_KEY ou o .env do Hermes (HERMES_ENV para outro caminho).
+
+    A chave só vai para openrouter.ai e nunca é impressa.
+    """
+    k = os.environ.get("OPENROUTER_API_KEY")
+    if k and k.strip():
+        return k.strip()
+    caminho = os.environ.get("HERMES_ENV")
+    if not caminho:
+        base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else None
+        caminho = os.path.join(base, "hermes", ".env") if base else os.path.join(CASA, ".hermes", ".env")
+    try:
+        with open(caminho, encoding="utf-8", errors="ignore") as f:
+            for linha in f:
+                nome, _, valor = linha.strip().partition("=")
+                if nome.strip() == "OPENROUTER_API_KEY" and valor.strip():
+                    return valor.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return None
+
+
+def uso_openrouter(validade=300):
+    """Pedidos grátis do dia, créditos e limite de gasto da chave (endpoints /key e /credits); cache de 5 min."""
+    try:
+        with open(CACHE_OR, encoding="utf-8") as f:
+            c = json.load(f)
+        if time.time() - c.get("_lido", 0) < validade:
+            return c["dados"]
+    except (OSError, ValueError, KeyError):
+        pass
+    chave = chave_openrouter()
+    if not chave:
+        return {"fonte": "indisponivel"}
+
+    def pegar(url):
+        req = urllib.request.Request(url, headers={"Authorization": "Bearer " + chave,
+                                                   "User-Agent": "governanca-maestro-uso"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.load(resp).get("data") or {}
+
+    try:
+        k, cr = pegar("https://openrouter.ai/api/v1/key"), pegar("https://openrouter.ai/api/v1/credits")
+    except Exception:
+        return {"fonte": "indisponivel"}
+    pct = lambda usado, total: round(100 * float(usado or 0) / float(total), 1) if total else None
+    gratis = k.get("free_model_daily_requests") or {}
+    orc = k.get("effective_budget") or {}
+    com_limite = float(orc.get("limit_usd") or 0) > 0
+    total, usado = float(cr.get("total_credits") or 0), float(cr.get("total_usage") or 0)
+    meia_noite = agora().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    dados = {
+        "fonte": "exato",
+        "plano": "gratis" if k.get("is_free_tier") else "creditos",
+        "gratis_usados": gratis.get("used"),
+        "gratis_limite": gratis.get("limit"),
+        "gratis_pct": pct(gratis.get("used"), gratis.get("limit")),
+        "gratis_reset": iso(meia_noite.isoformat()),  # o limite diário zera à meia-noite UTC
+        "creditos_pct": pct(usado, total) if total > 0 else None,
+        "saldo_usd": round(total - usado, 2) + 0.0,  # + 0.0 evita "-0.0"
+        "gasto_mes_usd": round(float(k.get("usage_monthly") or 0), 2),
+        "limite_chave_pct": pct(orc.get("spend_usd"), orc.get("limit_usd")) if com_limite else None,
+        "limite_chave_reset": iso(orc.get("resets_at")) if com_limite else None,
+    }
+    try:
+        with open(CACHE_OR, "w", encoding="utf-8") as f:
+            json.dump({"_lido": time.time(), "dados": dados}, f)
+    except OSError:
+        pass
+    return dados
+
+
 # ---------------- Claude ----------------
 
 def eventos_claude(desde):
@@ -296,7 +377,11 @@ def resumo():
         menor = min(validas, key=validas.get)
         resto = [v for k, v in validas.items() if k != menor]
         rec = menor if resto and min(resto) - validas[menor] >= 10 else "equilibrado"
-    return {"gerado_em": agora().astimezone().strftime("%Y-%m-%d %H:%M"), "claude": c, "codex": x, "gemini": g, "preferir": rec}
+    o = uso_openrouter()
+    # Com as três assinaturas acima de 75%, o trabalho pode ir para os presets Hermes (pago por uso).
+    reserva = "openrouter" if o.get("fonte") == "exato" and validas and min(validas.values()) >= 75 else None
+    return {"gerado_em": agora().astimezone().strftime("%Y-%m-%d %H:%M"), "claude": c, "codex": x, "gemini": g,
+            "openrouter": o, "preferir": rec, "reserva": reserva}
 
 
 def alertas(r, limite):
@@ -313,6 +398,13 @@ def alertas(r, limite):
     if len(ps) >= 2 and max(ps.values()) - min(ps.values()) >= 35:
         desc = " x ".join(f"{k} {v}%" for k, v in ps.items())
         out.append(f"uso desequilibrado ({desc}): preferir {r['preferir']}")
+    o = r.get("openrouter") or {}
+    if o.get("gratis_pct") is not None and o["gratis_pct"] >= limite:
+        out.append(f"openrouter grátis: {o['gratis_usados']}/{o['gratis_limite']} pedidos do dia (reset {o['gratis_reset']})")
+    if o.get("creditos_pct") is not None and o["creditos_pct"] >= limite:
+        out.append(f"openrouter créditos: {o['creditos_pct']}% usados, saldo US$ {o['saldo_usd']}")
+    if o.get("limite_chave_pct") is not None and o["limite_chave_pct"] >= limite:
+        out.append(f"openrouter limite: {o['limite_chave_pct']}% do limite de gasto da chave (reset {o['limite_chave_reset']})")
     return out
 
 
@@ -329,7 +421,12 @@ def texto(r):
     g = r.get("gemini") or {}
     lg = (f"Gemini 5h: {g['janela5h_pct']}% (reset {g['janela5h_reset']}) | semana: {g['semana_pct']}% (reset {g['semana_reset']})"
           if g.get("janela5h_pct") is not None else "Gemini: indisponível")
-    return f"[{r['gerado_em']}] {lc} | {lx} | {lg} | preferir: {r['preferir']}"
+    o = r.get("openrouter") or {}
+    lo = (f"OpenRouter grátis: {o['gratis_usados']}/{o['gratis_limite']} hoje (reset {o['gratis_reset']}) | "
+          f"saldo US$ {o['saldo_usd']} | mês US$ {o['gasto_mes_usd']}"
+          if o.get("fonte") == "exato" else "OpenRouter: indisponível")
+    extra = f" | reserva: {r['reserva']}" if r.get("reserva") else ""
+    return f"[{r['gerado_em']}] {lc} | {lx} | {lg} | {lo} | preferir: {r['preferir']}{extra}"
 
 
 def avisar(alvo, msg):
@@ -372,6 +469,15 @@ def painel(r, limite, avisos):
         f = r.get(nome) or {}
         linhas.append(f"{rot:<8}{barra(f.get('janela5h_pct'))}  {hora(f.get('janela5h_reset')):<12}"
                       f"{barra(f.get('semana_pct'))}  {hora(f.get('semana_reset'))}")
+    o = r.get("openrouter") or {}
+    if o.get("fonte") == "exato":
+        saldo = f"saldo US$ {o['saldo_usd']}" if o.get("creditos_pct") is not None else "sem créditos"
+        linhas.append("")
+        linhas.append(f"{'OpenRtr':<8}{barra(o.get('gratis_pct'))}  {hora(o.get('gratis_reset')):<12}"
+                      f"{barra(o.get('creditos_pct'))}  {saldo}")
+        linhas.append(f"{COR['fraco']}{'':8}{'grátis: pedidos do dia':<42}créditos usados (Hermes, pago por uso){COR['fim']}")
+    if r.get("reserva"):
+        linhas.append(f"{COR['neg']}Reserva: {r['reserva']} (presets Hermes){COR['fim']}")
     linhas.append("")
     linhas.append(f"{COR['fraco']}Últimos alertas:{COR['fim']}" if avisos else f"{COR['fraco']}Sem alertas.{COR['fim']}")
     linhas += [f"  {a}" for a in avisos[-5:]]

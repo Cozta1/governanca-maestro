@@ -59,6 +59,16 @@ else
   echo "Maestri não detectado; para o agente global, rode sh maestri/criar-papel.sh dentro do Maestri"
 fi
 
+# Provedor do OpenRouter (Hermes) no painel "Uso dos Agentes" do Maestri. Não sobrescreve um existente.
+PROV="$HOME/.maestri/usage/providers"
+if [ -d "$PROV" ]; then
+  if [ -f "$PROV/openrouter.json" ]; then
+    echo "provedor openrouter do Maestri já existe; mantido"
+  else
+    cp "$AQUI/maestri/usage/openrouter.json" "$PROV/openrouter.json" && echo "provedor openrouter instalado no painel Uso dos Agentes"
+  fi
+fi
+
 # Antigravity CLI (agy): o instalador dele não põe ~/.gemini/bin no PATH. Só avisa; não altera o PATH.
 AGYDIR="$HOME/.gemini/bin"
 if ls "$AGYDIR"/agy* >/dev/null 2>&1; then

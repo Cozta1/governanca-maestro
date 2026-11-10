@@ -191,6 +191,26 @@ O Gemini CLI foi descontinuado; o substituto é o **Antigravity CLI `agy`** (ver
 - **Cota:** `agy -p /usage --output-format json` → `command.data.groups[]` com buckets `5h` e `weekly` (`remaining_fraction`, `reset_time` ISO). No Git Bash use `MSYS_NO_PATHCONV=1`; sem isso, `/usage` vira caminho e a pergunta vai para o modelo (gasta ~15 mil tokens). O `uso.py` já faz isso.
 - **Sem papéis de subagente** como no Codex: peça no prompt "explore antes de editar" e "faça uma revisão crítica antes de concluir".
 
+### 4.2.2 Agentes Hermes pelo OpenRouter (pago por uso)
+Quarta família, sem assinatura: o **Hermes Agent** (Nous Research) com uma chave do **OpenRouter**, que cobra por token. Serve para **volume** (tarefas bem definidas e repetitivas) e de **reserva** quando as três assinaturas estiverem no limite. Não substitui o maestro nem a revisão.
+| Preset do Maestri | Modelo | Papel | US$ por milhão (entrada / saída / cache) |
+|---|---|---|---|
+| Hermes DeepSeek | `deepseek/deepseek-v4.1-flash-1017` | Constrói em volume: tarefas bem definidas, testes, refatoração mecânica | ~0,10 / 0,29 / 0,003 |
+| Hermes Qwen | `qwen/qwen3.8-27b` | Segunda opinião barata do DeepSeek | ~0,06 / 0,41 / 0,006 |
+| Hermes MiniMax M3 | `minimax/minimax-m3` | Revisão do trabalho Hermes (família diferente; SWE-bench Verified 80,5 relatado) | ~0,30 / 1,20 / 0,06 |
+| Hermes Free | `nvidia/nemotron-3-ultra-550b-a55b:free` + cadeia de reserva grátis | Testes, exploração e tarefas triviais, sem custo | grátis (50 pedidos/dia; 1.000 com US$ 10 em créditos) |
+
+- **Comando do preset:** `hermes --provider openrouter -m <modelo>`. Recrute com `maestri recruit "<Nome>" --preset "Hermes DeepSeek" --dir <projeto>`.
+- **Chave:** `hermes config set OPENROUTER_API_KEY ...` (fica no `.env` do Hermes; no Windows, `%LOCALAPPDATA%\hermes\`). Defina um **limite de gasto** na chave pelo painel do OpenRouter.
+- **Qualidade (notas relatadas pelos fabricantes, site Onyx, 2026-10):** o DeepSeek V4.1 Flash empata com o Opus no DeepSWE (74,2), mas faz 31,2 no Terminal-Bench 4.0, contra 66 a 71 dos Claude. Por isso arquitetura, decisões e código difícil ficam com Sonnet/Opus; o Hermes recebe tarefas com escopo e critério de pronto fechados.
+- **O maestro revisa tudo** que um Hermes entrega antes de aceitar (testes rodados pelo maestro, não só o relato do agente). No primeiro teste, o Hermes Free entregou 13 testes verdes e uma CLI que quebrava no console do Windows (`UnicodeEncodeError` ao imprimir `✓`).
+- **Cache:** 97% dos tokens de um agente são leitura de cache, então o preço de cache pesa mais que o de entrada. Não use `sort`, `:floor` nem `:nitro` no roteamento: desligam o roteamento que mantém a conversa no mesmo provedor e perdem o cache. Para fixar provedores, use `provider_routing.models.<modelo>.only` com dois ou mais.
+- **Cadeia de reserva (`fallback_providers` no `config.yaml` do Hermes):** vale para **todos** os presets. Enquanto ela tiver só modelos grátis, um DeepSeek que falhe cai para um modelo grátis mais fraco sem avisar. Com créditos, use uma cadeia paga (DeepSeek → MiniMax M3 → GLM 5.3).
+- **Retorno:** o `maestri ask` devolve só a última tela. Em tarefa longa, peça no prompt: "ao terminar, rode `maestri ask \"<maestro>\" \"<resumo>\"`".
+- **Segurança:** nunca dê terminal, arquivos ou uso do computador a um modelo *abliterated*/sem censura. Os provedores grátis podem guardar ou treinar com os dados: nada sigiloso no Hermes Free; para o pago, `data_collection: deny` no roteamento.
+- **Ferramentas do Hermes:** navegador, uso do computador (`cua-driver`), busca na web, cron e subagentes já vêm prontos; o modelo precisa aceitar imagem para usar navegador e uso do computador. Desative no Hermes os MCPs que o agente não usa (as descrições de ferramentas vão em todo pedido).
+- **Medição:** o `uso.py` lê pedidos grátis do dia, créditos e limite da chave (seção 6), e o painel "Uso dos Agentes" do Maestri mostra o mesmo com o provedor `maestri/usage/openrouter.json` deste repositório.
+
 ### 4.3 Ferramentas, em ordem de preferência
 1. **Canvas Maestri** (skills `maestri-manager`, `maestri`, `maestri-routines`, `maestri-workspace`, `maestri-portal`). Agentes visíveis e persistentes (Claude Code, Codex e Antigravity/`agy`), notas compartilhadas, floors (git worktree), portais de navegador/dispositivo e rotinas.
 2. **Subagentes internos do Claude Code** (Haiku por padrão, seção 4.1). São o caminho de **exploração**: paralelos, só leitura, devolvem resumo. O Codex tem `explorador`/`revisor` (seção 4.2); o Antigravity não tem papéis de subagente (seção 4.2.1).
@@ -210,11 +230,12 @@ Ajuste a tabela de `orquestracao.md` aos modelos disponíveis. "Gemini" = Antigr
 | Backend / algoritmos | gpt-6.1-sol (+ `explorador`) | Gemini 3.8 Flash high (backend isolado), Sonnet | medium; high em algoritmo |
 | Front / app / UI | Sonnet (+ Haiku para explorar) | gpt-6.1-sol, Gemini 3.8 Flash high | médio |
 | Análise de dados, SQL, relatórios | Sonnet | Gemini 3.8 Flash, gpt-6-luna | médio |
-| Testes, refatoração mecânica | gpt-6-luna | Gemini 3.8 Flash low, Haiku | low / medium |
+| Testes, refatoração mecânica | gpt-6-luna | Hermes DeepSeek, Gemini 3.8 Flash low, Haiku | low / medium |
 | Revisão de código e segurança | família **diferente** da do autor (autor Claude → gpt-6.1-sol high/xhigh ou Gemini 3.1 Pro high; autor GPT ou Gemini → Sonnet + assessor Opus) | — | médio / alto |
-| Documentação, notas, resumos | Haiku | Gemini 3.8 Flash low/medium, gpt-6-luna | baixo |
+| Documentação, notas, resumos | Haiku | Gemini 3.8 Flash low/medium, gpt-6-luna, Hermes Free | baixo |
 | Exploração: arquivos, código, documentação | subagentes Haiku em paralelo | Codex `explorador` (Luna), Gemini 3.8 Flash low | baixo |
 | Plano, erro repetido, conferência final | assessor Opus (só nesses momentos) | Codex `revisor` (Sol xhigh), Gemini 3.1 Pro high | — |
+| Volume de tarefas bem definidas (lotes, migrações repetitivas) | Hermes DeepSeek (seção 4.2.2) | Hermes Qwen; revisão pelo Hermes MiniMax M3 ou por família de assinatura | — |
 | Qualquer campo | **nunca `gpt-6-astra`** | — | — |
 
 ### 4.6 Delegar bem
@@ -256,6 +277,7 @@ Skills: `monitor-uso` e `agendar-retomada` (arquivos completos em `skills-base/`
   - `preferir: equilibrado` → siga a tabela da seção 4.5.
 - **Poupe a cota do maestro.** Implementação vai de preferência para a família com mais folga (Codex ou Gemini); o maestro fica com orquestração, decisões e integração.
 - **Reserva:** o grupo "Claude and GPT models" do Antigravity tem cota própria, separada da assinatura Claude. Com o Claude no limite, ele ainda atende (o `uso.py` não o mede).
+- **Reserva paga (OpenRouter/Hermes, seção 4.2.2):** não entra no equilíbrio, porque é pago por token. Com as três assinaturas acima de 75%, o `status` mostra `reserva: openrouter`: tarefas bem definidas podem ir para o Hermes DeepSeek. O `uso.py` lê os pedidos grátis do dia, o saldo de créditos e o limite de gasto da chave, e o Sentinela avisa em 75% de qualquer um deles.
 - **Sentinela, desde o bootstrap.** Um terminal Shell, sem custo de modelo, roda `uso.py vigiar --intervalo 120 --limite 75` e avisa o maestro (nome em `sentinela-alvo.txt`) em 75% de uso numa janela ou no semanal de **qualquer das três famílias**, ou com desequilíbrio de 35 pontos ou mais. O painel mostra barras coloridas por família, os horários de reinício e os últimos alertas. Cada alerta sai uma vez e é rearmado quando normaliza. É criado com `python <projeto>/.claude/skills/monitor-uso/uso.py sentinela` na Fase 1 (seção 11), não depois do plano.
 - **Ao receber um alerta:** rode `status`. Família perto do limite → nada longo nela, o próximo trabalho vai para outra; se a tarefa não puder mudar, `agendar-retomada`. Desequilíbrio → priorize a família com folga nas próximas delegações.
 - **Maestro acima de 85%:** checkpoint no `status.md`, o restante vai para o Codex ou o Gemini com instruções completas, retomada agendada.

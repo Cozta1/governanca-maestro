@@ -12,10 +12,12 @@ Script: `python .claude/skills/monitor-uso/uso.py <status|json|vigiar|sentinela>
 | Codex | `rate_limits` nos rollouts de `~/.codex/sessions` (janela de 5 h e semanal, com horário de reset) | exata |
 | Claude | API de uso da Anthropic (`/api/oauth/usage`, a mesma do `/usage`) com o login OAuth local; o token só vai para api.anthropic.com. Reserva, se a API falhar: tokens ponderados em `~/.claude/projects/*/*.jsonl` calibrados pela última rejeição 429 | exata (janela de 5 h e semana) |
 | Gemini | `agy -p /usage --output-format json` (Antigravity), grupo "Gemini Models", buckets `5h` e `weekly` (`remaining_fraction`, `reset_time`); cache de 10 min. Caminho do `agy` em `AGY_CLI`, se não for o padrão `~/.gemini/bin` | exata (janela de 5 h e semana) |
+| OpenRouter (Hermes, pago por uso) | `/api/v1/key` e `/api/v1/credits` com a chave `OPENROUTER_API_KEY` (variável ou `.env` do Hermes; outro caminho em `HERMES_ENV`). A chave só vai para openrouter.ai. Cache de 5 min | exata: pedidos grátis do dia (zeram à meia-noite UTC), créditos usados, limite de gasto da chave |
 
 As três medições valem para a **conta inteira** (todos os projetos), não só para este.
 Os modelos Claude/GPT do Antigravity têm cota separada (grupo "Claude and GPT models"), que o `uso.py` não lê: serve de reserva quando a assinatura Claude estiver no limite.
 A saída recomenda `preferir: claude|codex|gemini|equilibrado`, conforme qual família tem mais folga (diferença maior que 10 pontos sobre as demais).
+O OpenRouter não entra nessa recomendação (é pago por uso). Com as três assinaturas acima de 75%, a saída acrescenta `reserva: openrouter`: tarefas bem definidas podem ir para os presets Hermes (governanca-maestro, seção 4.2.2).
 
 ## Sentinela (agente Shell no canvas, sem custo de modelo)
 - Roda `uso.py vigiar --intervalo 120 --limite 75`. O terminal avisado é o escrito em `sentinela-alvo.txt`, ao lado do script: o nome do terminal do maestro, como aparece em `maestri list`.
@@ -23,7 +25,8 @@ A saída recomenda `preferir: claude|codex|gemini|equilibrado`, conforme qual fa
 - Avisa o maestro via `maestri ask` quando:
   - alguma janela de qualquer das três famílias passa de 75%;
   - o semanal de qualquer das três passa de 75%;
-  - o uso fica desequilibrado (diferença de 35 pontos ou mais).
+  - o uso fica desequilibrado (diferença de 35 pontos ou mais);
+  - o OpenRouter passa de 75% dos pedidos grátis do dia, dos créditos ou do limite de gasto da chave.
 - Cada alerta é enviado uma vez e é rearmado quando a situação normaliza.
 - Criar (Modo Maestro, uma vez por projeto), com **um comando**:
   ```bash

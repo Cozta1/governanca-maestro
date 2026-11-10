@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "id": "openrouter",
+  "revision": 1,
+  "name": "OpenRouter (Hermes)",
+  "source": {
+    "type": "command",
+    "executable": "powershell",
+    "args": [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      "function Out-Text([string] $t) { $b = [Text.Encoding]::UTF8.GetBytes($t); $o = [Console]::OpenStandardOutput(); $o.Write($b, 0, $b.Length); $o.Flush() };",
+      "function Get-Status($e) { if ($e.Exception.Response) { [int]$e.Exception.Response.StatusCode } else { 0 } };",
+      "$envf = Join-Path $env:LOCALAPPDATA 'hermes\\.env';",
+      "$key = $null;",
+      "try { $l = Select-String -ErrorAction Stop -LiteralPath $envf -Pattern '^\\s*OPENROUTER_API_KEY\\s*=' | Select-Object -First 1; if ($l) { $key = ($l.Line -split '=', 2)[1].Trim().Trim([char]34).Trim([char]39) } } catch { };",
+      "if (-not $key) { Out-Text '{\"error\":{\"code\":\"notSignedIn\"}}'; exit 0 };",
+      "$h = @{ Authorization = 'Bearer ' + $key };",
+      "try { $k = (Invoke-RestMethod -ErrorAction Stop -UseBasicParsing -TimeoutSec 20 -Headers $h -Uri 'https://openrouter.ai/api/v1/key').data; $c = (Invoke-RestMethod -ErrorAction Stop -UseBasicParsing -TimeoutSec 20 -Headers $h -Uri 'https://openrouter.ai/api/v1/credits').data } catch { $s = Get-Status $_; if ($s -eq 401) { Out-Text '{\"error\":{\"code\":\"notSignedIn\"}}'; exit 0 }; exit 22 };",
+      "$o = [ordered]@{ plan = $(if ($k.is_free_tier) { 'free' } else { 'credits' }) };",
+      "$f = $k.free_model_daily_requests;",
+      "if ($f -and $f.limit -gt 0) { $o.free = [ordered]@{ percent = [math]::Round(100.0 * $f.used / $f.limit, 1); resetsAt = [DateTime]::UtcNow.Date.AddDays(1).ToString('yyyy-MM-ddTHH:mm:ssZ') } };",
+      "$bg = $k.effective_budget;",
+      "if ($bg -and $bg.limit_usd -gt 0) { $o.budget = [ordered]@{ percent = [math]::Round(100.0 * $bg.spend_usd / $bg.limit_usd, 1); resetsAt = [string]$bg.resets_at; interval = [string]$bg.reset_interval } };",
+      "if ($c.total_credits -gt 0) { $o.credits = [ordered]@{ percent = [math]::Round(100.0 * $c.total_usage / $c.total_credits, 1) } };",
+      "Out-Text ($o | ConvertTo-Json -Compress -Depth 4);"
+    ],
+    "timeoutSeconds": 45,
+    "expect": {
+      "error": "/error"
+    }
+  },
+  "map": {
+    "plan": {
+      "path": "/plan",
+      "names": {
+        "free": "Grátis",
+        "credits": "Créditos"
+      }
+    },
+    "meters": [
+      {
+        "id": "openrouter",
+        "label": {
+          "text": "OpenRouter"
+        },
+        "windows": [
+          {
+            "id": "free-daily",
+            "select": "/free",
+            "label": {
+              "text": "Modelos grátis (pedidos do dia)"
+            },
+            "used": {
+              "path": "/percent",
+              "as": "percent"
+            },
+            "resetsAt": {
+              "path": "/resetsAt",
+              "as": "iso8601"
+            },
+            "duration": {
+              "seconds": 86400
+            }
+          },
+          {
+            "id": "budget",
+            "select": "/budget",
+            "label": {
+              "text": "Limite de gasto da chave"
+            },
+            "used": {
+              "path": "/percent",
+              "as": "percent"
+            },
+            "resetsAt": {
+              "path": "/resetsAt",
+              "as": "iso8601"
+            },
+            "duration": {
+              "path": "/interval",
+              "as": "windowName"
+            }
+          }
+        ]
+      },
+      {
+        "id": "credits",
+        "label": {
+          "text": "Créditos"
+        },
+        "windows": [
+          {
+            "id": "credits",
+            "select": "/credits",
+            "label": {
+              "text": "Créditos usados"
+            },
+            "used": {
+              "path": "/percent",
+              "as": "percent"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "refresh": {
+    "intervalSeconds": 300
+  }
+}
