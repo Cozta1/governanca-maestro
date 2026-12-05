@@ -153,7 +153,7 @@ O Claude Code é o maestro: planeja, delega, revisa e integra. O `brain/` é a f
 | GPT (Codex) | gpt-6-luna (low) | subagente `explorador`; testes e mecânico | papel `explorador` (`~/.codex/agents/explorador.toml`) |
 | GPT (Codex) | gpt-6.1-sol (xhigh) | subagente `revisor`: plano, erro repetido, conferência final | papel `revisor` (`~/.codex/agents/revisor.toml`) |
 | GPT (Codex) | ~~gpt-6-astra~~ | **não usar** | — |
-| Gemini (Antigravity) | gemini-3.8-flash-high | dirige e constrói: backend isolado, relatórios, documentação | `--preset "Antigravity" --command "agy --model gemini-3.8-flash-high --mode accept-edits --add-dir <projeto>"` (sem `agy` no PATH, use `C:/Users/<user>/.gemini/bin/agy.exe`) |
+| Gemini (Antigravity) | gemini-4-neon-high | dirige e constrói features inteiras (backend, app/UI, relatórios); muito bom segundo o usuário (2026-12-05) | `--preset "Antigravity" --command "agy --model gemini-4-neon-high --mode accept-edits --add-dir <projeto>"` (sem `agy` no PATH, use `C:/Users/<user>/.gemini/bin/agy.exe`) |
 | Gemini (Antigravity) | gemini-3.8-flash-low | explora; testes e mecânico | mesmo comando, com `--model gemini-3.8-flash-low` |
 | Gemini (Antigravity) | gemini-3.1-pro-high | revisa (não edita) | mesmo comando, com `--model gemini-3.1-pro-high` |
 

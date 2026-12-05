@@ -14,7 +14,7 @@ Arquivos desta skill:
 - `referencias/planejamento.md`: roteiro da entrevista de planejamento e formato do plano (seção 12).
 
 ## 1. Princípios
-1. **Sonnet constrói, Haiku explora, Opus revisa.** A sessão principal (o maestro) roda em **Sonnet**: planeja, escreve código, delega e integra. **Haiku** explora arquivos e documentação em paralelo, como subagente. **Opus** fica como **assessor** (advisor) e só entra nas decisões importantes. No Codex vale a mesma estrutura: **gpt-6.1-sol** constrói, **gpt-6-luna** explora e **gpt-6.1-sol em xhigh** revisa, **sem nunca usar o gpt-6-astra** (seção 4.2). No Antigravity (Gemini): **gemini-3.8-flash-high** constrói, **gemini-3.8-flash-low** explora e **gemini-3.1-pro-high** revisa (seção 4.2.1). As três famílias se revisam entre si (revisão cruzada).
+1. **Sonnet constrói, Haiku explora, Opus revisa.** A sessão principal (o maestro) roda em **Sonnet**: planeja, escreve código, delega e integra. **Haiku** explora arquivos e documentação em paralelo, como subagente. **Opus** fica como **assessor** (advisor) e só entra nas decisões importantes. No Codex vale a mesma estrutura: **gpt-6.1-sol** constrói, **gpt-6-luna** explora e **gpt-6.1-sol em xhigh** revisa, **sem nunca usar o gpt-6-astra** (seção 4.2). No Antigravity (Gemini): **gemini-4-neon-high** constrói, **gemini-3.8-flash-low** explora e **gemini-3.1-pro-high** revisa (seção 4.2.1). As três famílias se revisam entre si (revisão cruzada).
 2. **Fonte única de contexto: `brain/`.** É a camada de informações e armazenamento do projeto: todo agente consulta o brain antes de agir e grava nele o que descobre. Nenhum conhecimento depende da memória de uma conversa (seção 3).
 3. **Custo mínimo suficiente.** Use o modelo e o esforço mais baratos que resolvem bem a tarefa. Só suba de nível quando ela exigir ou quando a tentativa barata falhar.
 4. **Diversidade na revisão.** Quem implementa nunca revisa o próprio trabalho. A revisão é de preferência cruzada entre famílias (Claude ↔ GPT ↔ Gemini).
@@ -179,13 +179,14 @@ Ou, de forma fixa por projeto, em `.claude/settings.json` (o bootstrap cria esse
 O Gemini CLI foi descontinuado; o substituto é o **Antigravity CLI `agy`** (verificado na 1.3.1, em 2026-10-09). Confira os modelos com `agy models`.
 | Papel | Modelo | Como |
 |---|---|---|
-| Dirige e constrói | **gemini-3.8-flash-high** | `agy --model gemini-3.8-flash-high --mode accept-edits --add-dir <projeto>` |
+| Dirige e constrói | **gemini-4-neon-high** | `agy --model gemini-4-neon-high --mode accept-edits --add-dir <projeto>` |
 | Explora | **gemini-3.8-flash-low** | recruta (ou prompt) de só leitura |
 | Revisa | **gemini-3.1-pro-high** | recruta revisor; não edita |
 
+- **Gemini 4 Neon high é construtor de primeira linha** (avaliação do usuário em 2026-12-05: "muito bom"). Pode receber features inteiras, inclusive app/UI e trabalho que antes ia só para o Codex; trate-o como par do gpt-6.1-sol na divisão de trabalho, respeitando a revisão cruzada e o equilíbrio de cota.
 - **Cota separada:** o `agy models` também lista claude-opus-5-5-*, claude-sonnet-5-5-* e gpt-oss-120b, num grupo "Claude and GPT models" com cota **própria**, distinta da assinatura Claude. Serve de reserva quando o Claude estiver no limite. A cota do grupo Gemini (`gemini-*`) é a que o `uso.py` mede.
 - **Instalação (Windows):** o `agy.exe` fica em `~/.gemini/bin` e **não entra no PATH sozinho** (o Maestri mostra "CLI não encontrada"). Acrescente o diretório ao PATH do usuário e reinicie o Maestri: `[Environment]::SetEnvironmentVariable('Path', '<atual>;<dir>', 'User')`. O `agy install` também configura, mas mexe em aliases do perfil. Sem PATH, use o caminho completo no `--command`: `C:/Users/<user>/.gemini/bin/agy.exe`.
-- **Recrutar:** `maestri recruit "<Nome>" --preset "Antigravity" --role "<papel>" --command "agy --model gemini-3.8-flash-high --mode accept-edits --add-dir <projeto>"`.
+- **Recrutar:** `maestri recruit "<Nome>" --preset "Antigravity" --role "<papel>" --command "agy --model gemini-4-neon-high --mode accept-edits --add-dir <projeto>"`.
 - **Aprovações:** `--mode accept-edits` aprova edições; comandos pedem permissão (tela "Requesting permission for:", opção 1 = Enter). Não use `--dangerously-skip-permissions`. A skill `vigia-recrutas` (seção 4.8) automatiza as aprovações seguras.
 - **Primeira execução:** tema, termos e o **checkbox de compartilhamento de dados com o Google, que vem MARCADO**. Desmarque (a escolha é do usuário: avise-o) e depois confie na pasta.
 - **Cota:** `agy -p /usage --output-format json` → `command.data.groups[]` com buckets `5h` e `weekly` (`remaining_fraction`, `reset_time` ISO). No Git Bash use `MSYS_NO_PATHCONV=1`; sem isso, `/usage` vira caminho e a pergunta vai para o modelo (gasta ~15 mil tokens). O `uso.py` já faz isso.

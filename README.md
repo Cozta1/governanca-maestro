@@ -39,7 +39,7 @@ O script:
 - adiciona ao `~/.claude/CLAUDE.md` um atalho que vale em todas as sessões;
 - registra no `~/.codex/config.toml` os papéis de subagente `explorador` e `revisor`, com backup do arquivo antes.
 
-Modelos usados: no Claude, Sonnet constrói, Haiku explora e Opus revisa. No Codex, gpt-6.1-sol constrói, gpt-6-luna explora e gpt-6.1-sol em xhigh revisa. O gpt-6-astra nunca é usado. No Gemini (Antigravity CLI `agy`, que substituiu o Gemini CLI), gemini-3.8-flash-high constrói, gemini-3.8-flash-low explora e gemini-3.1-pro-high revisa.
+Modelos usados: no Claude, Sonnet constrói, Haiku explora e Opus revisa. No Codex, gpt-6.1-sol constrói, gpt-6-luna explora e gpt-6.1-sol em xhigh revisa. O gpt-6-astra nunca é usado. No Gemini (Antigravity CLI `agy`, que substituiu o Gemini CLI), gemini-4-neon-high constrói, gemini-3.8-flash-low explora e gemini-3.1-pro-high revisa.
 
 No Windows, o `agy.exe` fica em `~/.gemini/bin` e não entra no PATH sozinho: acrescente o diretório ao PATH do usuário e reinicie o Maestri (o `instalar.sh` avisa, sem alterar o PATH).
 
